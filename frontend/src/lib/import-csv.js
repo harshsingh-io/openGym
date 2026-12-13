@@ -782,12 +782,17 @@ export function parseImport(text, opts) {
  * file has two sessions on brings both (they are checked against the state before the merge,
  * not against each other); a day already in the history brings neither.
  */
+const mergeWeighIns = (S, list) => {
+  const have = new Set(S.bodyweight.map(b => b.d))
+  const fresh = (list || []).filter(b => !have.has(b.d))
+  S.bodyweight = [...S.bodyweight, ...fresh].sort((a, b) => (a.d < b.d ? -1 : 1))
+  return { added: fresh.length, skipped: (list || []).length - fresh.length }
+}
+
 export function mergeImport(S, parsed) {
   if (parsed.kind === 'bodyweight') {
-    const have = new Set(S.bodyweight.map(b => b.d))
-    const fresh = parsed.bodyweight.filter(b => !have.has(b.d))
-    S.bodyweight = [...S.bodyweight, ...fresh].sort((a, b) => (a.d < b.d ? -1 : 1))
-    return { added: fresh.length, skipped: parsed.bodyweight.length - fresh.length }
+    const r = mergeWeighIns(S, parsed.bodyweight)
+    return { added: r.added, skipped: r.skipped }
   }
   const have = new Set(S.workouts.map(w => w.d))
   // Every parse invents fresh ids for the names it cannot match, and a later export of the same
@@ -814,5 +819,13 @@ export function mergeImport(S, parsed) {
     const mx = Math.max(0, ...e.sets.map(s => s.w || 0), e.topW || 0)
     if (mx > 0) { const cur = S.exWeights[e.id]; if (!cur || w.d >= cur.d) S.exWeights[e.id] = { w: mx, d: w.d } }
   }))
-  return { added: fresh.length, skipped: parsed.workouts.length - fresh.length }
+  // One export can hold both: LiftLog writes its weigh-ins beside its sessions, so a workouts
+  // parse may carry `bodyweight` too and they are applied together rather than asking for the
+  // same file twice. A CSV parse has no such field, and the result it has always returned is
+  // left exactly as it was — the two extra keys appear only when there were weigh-ins to apply.
+  const bw = parsed.bodyweight?.length ? mergeWeighIns(S, parsed.bodyweight) : null
+  return {
+    added: fresh.length, skipped: parsed.workouts.length - fresh.length,
+    ...(bw ? { bodyweightAdded: bw.added, bodyweightSkipped: bw.skipped } : {}),
+  }
 }

@@ -3,7 +3,7 @@
 // can load: lb to the nearest 0.5, kg to the nearest 0.25 — enough that a value converted there
 // and back lands where it started for any plate-loadable number.
 import { isSideSet, syncSideAggregate } from './workout-model.js'
-import { workoutVolume } from './history.js'
+import { workoutVolume, isArbitrary } from './history.js'
 import { EXIDX } from './exercises.js'
 import { defaultBarWeight, barTypeWeight } from './bar.js'
 
@@ -37,6 +37,7 @@ const convSet = (set, from, to) => {
 }
 const convTarget = (cfg, from, to) => {
   if (!cfg || typeof cfg !== 'object') return cfg
+  if (isArbitrary(cfg)) return cfg          // a planned pin number is a pin number — see convEntry
   const out = { ...cfg }
   if (out.weight != null) out.weight = convertWeight(out.weight, from, to)
   // A per-exercise increment is a load too — 2.5 kg is 5 lb, not 2.5 lb.
@@ -68,6 +69,11 @@ const convBarWeights = (bw, from, to, own) => {
 }
 const convEntry = (e, from, to) => {
   if (!e || typeof e !== 'object') return e
+  // An arbitrary load is the machine's own scale, so there is nothing to convert: pin 7 is pin 7
+  // in a pound profile, and running it through convertWeight would report the stack as "15.4"
+  // and lose the number entirely on the way back (7 → 15.5 → 7.03). The entry is the gating seam
+  // because it carries the exercise id; the sets below it are plain { w, r } and cannot know.
+  if (isArbitrary(e)) return e
   return {
     ...e,
     ...(e.topW != null ? { topW: convertWeight(e.topW, from, to) } : {}),
@@ -97,7 +103,9 @@ export function convertStateUnit(S, to) {
   const out = { ...S, unit: to }
   if (Array.isArray(S.bodyweight)) out.bodyweight = S.bodyweight.map(b => ({ ...b, w: bw(b.w) }))
   if (S.targetW != null) out.targetW = bw(S.targetW)
-  if (S.exWeights) out.exWeights = Object.fromEntries(Object.entries(S.exWeights).map(([k, v]) => [k, v && typeof v === 'object' ? { ...v, w: c(v.w) } : c(v)]))
+  // Keyed by exercise id, so the last weight used on an arbitrary-load machine stays its pin too.
+  if (S.exWeights) out.exWeights = Object.fromEntries(Object.entries(S.exWeights).map(([k, v]) =>
+    (isArbitrary({ id: k }) ? [k, v] : [k, v && typeof v === 'object' ? { ...v, w: c(v.w) } : c(v)])))
   if (S.barWeights) out.barWeights = convBarWeights(S.barWeights, from, to, S.barDefaults)
   // The plate inventory (S.plates) is carried over as it is, not converted: it is kept per unit
   // (lib/plates.js), because a 45 lb plate does not become a 20.4 kg one. After the switch the

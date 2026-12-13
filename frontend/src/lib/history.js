@@ -3,7 +3,7 @@ import { syncSupersetMeta } from './superset-meta.js'
 import { todayISO, isoOf, weekKey, weekStartOf, fmtNum } from './format.js'
 import { fmtSpeed } from './speed.js'
 import { hasIncline, inclineFrom } from './incline.js'
-import { isCardio, isBodyweightEq, isAssisted, betterWeight } from './exercises.js'
+import { isCardio, isBodyweightEq, isAssisted, betterWeight, EXIDX } from './exercises.js'
 import { barWeightFor } from './bar.js'
 import { phaseForSet, modeForSet, modeForEntry, isWarmupRow, isFailureSet, isDropSet, isRestPauseSet, normalizeMode, completedVolumeOf, hasCompletedWork, nextDropWeight, splitBurstReps, makeSideSet, isSideSet, syncSideAggregate, WEIGHT_ORIGIN_MANUAL, dropsOf, clustersOf } from './workout-model.js'
 import { backoffAt, backoffStepOf, backoffWeights } from './backoff.js'
@@ -70,6 +70,28 @@ export const isTimed = cfg => modeOf(cfg) === 'time'
 // reads as false, so nothing needs migrating.
 export const isBw = cfg => (cfg && cfg.bodyweight != null ? !!cfg.bodyweight : isBodyweightEq(cfg && cfg.id))
 export const isPerSide = cfg => !!(cfg && cfg.side)
+//   arbitrary  — the load is the machine's own scale, not a mass: the figure printed beside a
+//                cable stack's selector, a tower numbered in its own units, a dial on a hydraulic
+//                rig. Such a scale often looks like kilograms without being them — a stack marked
+//                up to 130 in fives is the usual case, and the plates behind it weigh whatever
+//                they weigh. The number is real and worth logging — it is what you progress, and
+//                85 on that stack is heavier than 70 on it — but it is not kilograms,
+//                so it must not be converted to pounds, summed into tonnage, or fed to a 1RM
+//                formula. isBodyweightEq already names the neighbouring case ("a band whose
+//                weight is a colour") and routes it to the bodyweight model; that model is wrong
+//                here, because a stack pin is a load of its own rather than weight *added* to
+//                your body, and progression moves the pin rather than the reps.
+//                Unlike the two above this also reads the exercise: a tower is unmarked for every
+//                session on it, so the fact belongs to the exercise once, not to each entry. An
+//                entry may still override, which is what the two flags above do with `!= null`.
+// All three are absent on everything written before they existed, and absent reads as false.
+export const isArbitrary = cfg =>
+  (cfg && cfg.arbitrary != null ? !!cfg.arbitrary : !!(cfg && EXIDX[cfg.id]?.arbitrary))
+// The unit to print beside one exercise's weight — nothing at all for an arbitrary load, whose
+// number is the machine's own. "Best: 65" is the honest line; "Best: 65 kg" is a measurement
+// claim the app cannot make, and the one the flag exists to prevent. Set rows never carried a
+// unit (setLabel writes "60×10"), so this is only for the places that spell one out.
+export const unitFor = (cfg, unit) => (isArbitrary(cfg) ? '' : unit)
 // What one side did, for display only. Half of an odd total is shown as it falls (8.5) rather
 // than rounded away: it means the sides were not even, which is worth seeing.
 export const sideReps = reps => (reps || 0) / 2
@@ -742,7 +764,13 @@ export function workoutVolume(w) {
   // Each side is its own weight × reps, with its own drops and bursts.
   // A dumbbell entry logged per bell counts both bells (volumeFactor, lib/dumbbells.js); every
   // other entry, and every one saved before the setting existed, counts its weight once.
+  // An arbitrary load (isArbitrary) is not a mass, so it has no tonnage to contribute: pin 85 ×
+  // 10 reps is not 850 kg of work, and adding it to a session total makes every number downstream
+  // of this one — the volume tile, the heatmap tooltip, the chart, the coach's week — wrong by
+  // however much the stack happens to be numbered. The sets are still logged and still shown;
+  // they are simply not weighed.
   ;(Array.isArray(w?.entries) ? w.entries : []).forEach(e => {
+    if (isArbitrary(e)) return
     const f = volumeFactor(e)
     ;(Array.isArray(e?.sets) ? e.sets : []).forEach(s => {
       if (!isWarmupRow(s)) v += completedVolumeOf(s) * f

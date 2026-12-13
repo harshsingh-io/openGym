@@ -1,6 +1,6 @@
 import { isAssisted } from './exercises.js'
 import { isSideSet } from './workout-model.js'
-import { entriesForExercise, metricRowsForEntry, workoutAt } from './history.js'
+import { entriesForExercise, metricRowsForEntry, workoutAt, isArbitrary } from './history.js'
 import { currentDbLoad, entryDbLoad, workoutAs } from './dumbbells.js'
 // Estimated one-rep max (issue #18, extended issue #155).
 //
@@ -141,6 +141,10 @@ export function bestSetOf(entry, formula = DEFAULT_FORMULA) {
   // so Epley on it would rise as you got weaker and call that a record (issue #232). These
   // exercises stay out of the estimate, the curve and the strength list entirely.
   if (isAssisted(entry?.id ? { id: entry.id } : entry)) return null
+  // Nor has an arbitrary load (isArbitrary): Epley on pin 7 returns "9.3" — a kilogram figure read
+  // off a number that was never kilograms — which would then be ranked against real lifts in the
+  // strength list and plotted on a kg axis. The sets are logged; they are not estimated from.
+  if (isArbitrary(entry)) return null
   let best = null
   metricRowsForEntry(entry, 'reps').forEach(s => {
     const sets = isSideSet(s)
@@ -168,7 +172,7 @@ function bestSetOfEntries(entries, formula = DEFAULT_FORMULA) {
 // `as` is the meaning a dumbbell weight is read in (lib/dumbbells.js): the exercise's own by
 // default, so a session logged as "40 total" sits on the same curve as one logged as "20 each".
 export function e1rmSeries(S, exId, formula = formulaOf(S), as = currentDbLoad(S, exId)) {
-  if (isAssisted(exId)) return []
+  if (isAssisted(exId) || isArbitrary({ id: exId })) return []
   const pts = []
   ;(S.workouts || []).forEach(w => {
     const best = bestSetOfEntries(entriesForExercise(workoutAs(w, exId, as), exId), formula)

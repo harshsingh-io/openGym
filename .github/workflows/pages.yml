@@ -1,14 +1,20 @@
-# Publishes the browser-only demo to GitHub Pages: https://duartesantos8.github.io/openGym/
+# Publishes the browser-only build to GitHub Pages.
+# Upstream serves the same workflow as a demo at https://duartesantos8.github.io/openGym/ and at
+# https://opengym.ch/demo/ (same command; Vite's base is './', so it works under any path).
 #
-# Dormant from 2026-08-19 to 2026-09-10 while the GitHub account was suspended; live again since.
-# The same build (same command, Vite's base is './') is also served from the project's own site at
-# https://opengym.ch/demo/, so the demo has two addresses with identical content.
+# Pages serves static files only, so this build has no backend — VITE_DEMO=1 makes the app boot
+# straight into guest mode, everything in localStorage (see frontend/src/lib/demo.js).
 #
-# Pages serves static files only, so this build has no backend — VITE_DEMO=1 makes the app
-# boot straight into guest mode with a seeded example history (see frontend/src/lib/demo.js).
+# This fork adds VITE_DEMO_SEED=0, which skips the seeded example history. It is not a showcase
+# of the app, it is one person's own log, and it brings its own history in through
+# Settings → Data & backup → Import from another app. A seeded history would merge with the
+# imported one and leave invented sessions that could not afterwards be told from real ones.
+# No training data is committed here: it lives in the browser that imported it, which on a
+# public repository is the only correct place for it.
+#
 # The exercise stills and animations (180 px) come from catalogue/media and are staged next to
-# the build by scripts/catalogue/stage-media.mjs, so the demo serves them from its own origin.
-name: Deploy demo to GitHub Pages
+# the build by scripts/catalogue/stage-media.mjs, so it serves them from its own origin.
+name: Deploy to GitHub Pages
 
 on:
   push:
@@ -45,6 +51,7 @@ jobs:
         working-directory: frontend
         env:
           VITE_DEMO: '1'
+          VITE_DEMO_SEED: '0'   # this fork brings its own history; see the note at the top
       # The 180 px stills and animations from catalogue/media, served next to the demo
       - run: node scripts/catalogue/stage-media.mjs frontend/dist
       - uses: actions/configure-pages@v6
